@@ -160,7 +160,7 @@ class DaMiaoController:
         self.motors: Dict[int, DaMiaoMotor] = {}
         # Keyed by logical motor ID (embedded in feedback frame)
         self._motors_by_feedback: Dict[int, DaMiaoMotor] = {}
-        self._motors_by_arbitration: Dict[int, DaMiaoMotor] = {}
+        self._motors_by_arbitration: Dict[int, Optional[DaMiaoMotor]] = {}
         # Background polling thread
         self._polling_thread: Optional[threading.Thread] = None
         self._polling_active = False
@@ -202,7 +202,12 @@ class DaMiaoController:
         self.motors[motor_id] = motor
         # Bind by logical motor ID; feedback frames embed this ID in the first byte.
         self._motors_by_feedback[motor_id] = motor
-        self._motors_by_arbitration[feedback_id] = motor
+        if feedback_id in self._motors_by_arbitration:
+            # Several motors share this feedback ID: mark it as ambiguous (None)
+            # so poll_feedback falls back to the logical motor ID in D[0].
+            self._motors_by_arbitration[feedback_id] = None
+        else:
+            self._motors_by_arbitration[feedback_id] = motor
         motor._controller = self
 
         # Start background polling if not already running
