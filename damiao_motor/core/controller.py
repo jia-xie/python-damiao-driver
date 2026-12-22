@@ -160,6 +160,7 @@ class DaMiaoController:
         self.motors: Dict[int, DaMiaoMotor] = {}
         # Keyed by logical motor ID (embedded in feedback frame)
         self._motors_by_feedback: Dict[int, DaMiaoMotor] = {}
+        self._motors_by_arbitration: Dict[int, Optional[DaMiaoMotor]] = {}
         # Background polling thread
         self._polling_thread: Optional[threading.Thread] = None
         self._polling_active = False
@@ -201,6 +202,12 @@ class DaMiaoController:
         self.motors[motor_id] = motor
         # Bind by logical motor ID; feedback frames embed this ID in the first byte.
         self._motors_by_feedback[motor_id] = motor
+        if feedback_id in self._motors_by_arbitration:
+            # Several motors share this feedback ID: mark it as ambiguous (None)
+            # so poll_feedback falls back to the logical motor ID in D[0].
+            self._motors_by_arbitration[feedback_id] = None
+        else:
+            self._motors_by_arbitration[feedback_id] = motor
         motor._controller = self
 
         # Start background polling if not already running
@@ -341,7 +348,8 @@ class DaMiaoController:
           frames without blocking.
         - Stops the loop when ``recv`` returns ``None`` (queue is empty).
         - Ignores frames that are not 8 bytes.
-        - Routes frames by logical motor ID encoded in the low 4 bits of ``D[0]``.
+        - Routes frames by feedback ID configured at motor creation. Fallback to
+          routing by logical motor ID encoded in the low 4 bits of ``D[0]``.
         - For matched motors, forwards frames to
           ``DaMiaoMotor.process_feedback_frame(...)``.
 
@@ -353,7 +361,7 @@ class DaMiaoController:
         """
         try:
             while True:
-                msg = self.bus.recv(timeout=0)
+                msg: can.Message = self.bus.recv(timeout=0)
                 if msg is None:
                     break
 
@@ -364,10 +372,15 @@ class DaMiaoController:
                 if len(msg.data) != 8:
                     continue
 
-                # Feedback messages include the logical motor ID in the low 4 bits
-                # of the first data byte. Use that to route feedback to the right motor.
-                logical_id = msg.data[0] & 0x0F
-                motor = self._motors_by_feedback.get(logical_id)
+                # Feedback messages use a custom arbitration ID that can be configured on the motor.
+                # Use this feedback id and fall back to the ID included
+                feedback_id = msg.arbitration_id
+                motor = self._motors_by_arbitration.get(feedback_id, None)
+                if motor is None:  # Fallback
+                    # Feedback messages include the logical motor ID in the low 4 bits
+                    # of the first data byte. Use that to route feedback to the right motor.
+                    logical_id = msg.data[0] & 0x0F
+                    motor = self._motors_by_feedback.get(logical_id)
                 if motor is None:
                     continue
 

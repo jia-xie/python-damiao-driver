@@ -200,6 +200,8 @@ Multiple motors can share the same CAN bus:
 Each motor has a unique `feedback_id` (MST_ID, [register 7](registers.md#reg-7-mst-id)) that identifies the motor in feedback messages.
 While the `feedback_id` does not strictly need to be unique for each motor (since the motor ID is included in the data frame),
 it is recommended to assign unique `feedback_id`s to avoid confusion and simplify message routing.
+Per default the `feedback_id` is used to assign a reply to the correct motor. If no unique `feedback_id` are used the lower 4-bit of the
+`motor_id` are used as an fallback. Be aware that this only works with up to 16 motors on the same bus.
 
 **@see** [Message frame structure](#message-types) for details on motor ID encoding in feedback messages.
 
